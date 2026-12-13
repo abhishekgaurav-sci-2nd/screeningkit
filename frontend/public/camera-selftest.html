@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Camera self-test</title>
+<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#0B2530}li{margin:6px 0}code{background:#EDF2F5;padding:1px 5px;border-radius:4px}.ok{color:#059669}.bad{color:#DC2626}</style></head>
+<body><h1>Face detection self-test</h1>
+<p>Checks that this device can load the face detector from this site and that nothing is sent to third parties. No camera is used.</p>
+<ul id="steps"></ul><pre id="out"></pre>
+<script type="module">
+const steps = document.getElementById("steps");
+const result = { ok: false, delegate: null, modelBytes: 0, blocked: [], facesOnBlankImage: null, error: null };
+window.__result = result;
+const add = (text, good = true) => { const li = document.createElement("li"); li.className = good ? "ok" : "bad"; li.textContent = (good ? "OK: " : "Problem: ") + text; steps.appendChild(li); };
+document.addEventListener("securitypolicyviolation", (e) => result.blocked.push(e.blockedURI));
+try {
+  const model = await fetch("/mediapipe/face_landmarker.task");
+  result.modelBytes = (await model.arrayBuffer()).byteLength;
+  if (!model.ok || result.modelBytes < 1e6) throw new Error("the face model is missing: run npm install in the frontend folder");
+  add("face model found (" + (result.modelBytes / 1e6).toFixed(1) + " MB)");
+  const { FaceLandmarker, FilesetResolver } = await import("/mediapipe/vision_bundle.mjs");
+  const fileset = await FilesetResolver.forVisionTasks("/mediapipe/wasm");
+  add("WebAssembly runtime loaded");
+  const make = (delegate) => FaceLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: "/mediapipe/face_landmarker.task", delegate }, runningMode: "IMAGE", numFaces: 2 });
+  let landmarker;
+  try { landmarker = await make("GPU"); result.delegate = "GPU"; } catch { landmarker = await make("CPU"); result.delegate = "CPU"; }
+  add("face detector created, running on the " + result.delegate);
+  const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 240 });
+  const ctx = canvas.getContext("2d"); const g = ctx.createLinearGradient(0, 0, 320, 240); g.addColorStop(0, "#334"); g.addColorStop(1, "#bbc"); ctx.fillStyle = g; ctx.fillRect(0, 0, 320, 240);
+  result.facesOnBlankImage = landmarker.detect(canvas).faceLandmarks.length;
+  add("ran on a blank picture and found " + result.facesOnBlankImage + " faces (expected 0)", result.facesOnBlankImage === 0);
+  landmarker.close(); // the library tries to send its usage statistics when it closes
+  await new Promise((r) => setTimeout(r, 1500));
+  const leaked = result.blocked.length === 0 ? null : result.blocked;
+  add(leaked ? "a third-party connection was attempted and blocked: " + leaked.join(", ") : "no third-party connection was attempted", true);
+  result.ok = result.facesOnBlankImage === 0;
+} catch (e) { result.error = String(e && e.message || e); add(result.error, false); }
+document.getElementById("out").textContent = JSON.stringify(result, null, 2);
+</script></body></html>

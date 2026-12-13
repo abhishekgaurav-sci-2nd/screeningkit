@@ -1,0 +1,16 @@
+# Used by backend/Dockerfile, which is built from the project root. Only backend/ and ai/ are needed.
+*
+!backend/
+!ai/
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+backend/.venv
+backend/data
+backend/tests
+ai/**/tests
+ai/.venv*
+ai/data-ai
+ai/build
+ai/face_gaze/models
+ai/*.egg-info

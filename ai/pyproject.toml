@@ -1,0 +1,54 @@
+# The AI features as one installable Python package, imported as `ai` (for example `ai.answer_scoring.scorer`).
+#
+#   pip install -e "./ai[all]"     to build and try every feature on its own (from the project root)
+#   pip install -e ./ai            the backend: no extra packages (its own requirements.lock already pins boto3)
+#
+# Extras: aws (Claude on Bedrock, Polly, Transcribe), face (MediaPipe and OpenCV for face_gaze), service (FastAPI
+# and Uvicorn to run ai/ as its own HTTP service), all (everything).
+# The tests need none of them: python -m unittest discover -s ai -t .
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "screenkit-ai"
+version = "0.1.0"
+description = "AI features of the candidate screening product: answer scoring, question writing, face and gaze, voice, speech to text"
+requires-python = ">=3.9"  # the voice/listen extras need 3.10-3.12 (Kokoro); the rest runs on 3.9+
+dependencies = []
+
+[project.optional-dependencies]
+aws = ["boto3>=1.34"]
+face = ["mediapipe==1.2.3", "opencv-python>=4.9", "numpy>=1.26"]  # same MediaPipe version as the web app
+service = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]  # run ai/ as its own HTTP service (python -m ai.service)
+openai = ["httpx>=0.27"]  # open models on any OpenAI-compatible server (Ollama, vLLM)
+# Open-source models (Python 3.12: current Kokoro does not support 3.13). CPU builds of torch work.
+voice = ["kokoro==0.9.4", "misaki[en]>=0.9", "soundfile>=0.12", "numpy>=1.26"]             # Kokoro TTS (Apache-2.0)
+listen = ["faster-whisper==1.2.1", "silero-vad==6.3", "numpy>=1.26"]                         # Whisper (MIT) + Silero VAD (MIT)
+speakers = ["pyannote.audio==4.1.1", "silero-vad==6.3"]                                                          # second speaker check (MIT; gated weights, HF_TOKEN)
+objects = ["mediapipe==1.2.3", "numpy>=1.26"]                                                 # phone/book detection (Apache-2.0)
+facematch = ["opencv-python>=4.9", "numpy>=1.26"]                                             # YuNet (MIT) + SFace (Apache-2.0); OFF by default
+dev = ["httpx>=0.27"]  # for the service tests (FastAPI's TestClient)
+all = ["screenkit-ai[aws,face,service,openai,voice,listen,objects,facematch,dev]"]  # everything except speakers (needs HF_TOKEN)
+
+[tool.setuptools]
+# This file sits inside the package folder, so the package `ai` is this folder. Packages are listed by hand so
+# that ai/.venv, the downloaded model and the tests are never packaged. Add a line here when you add a feature folder.
+package-dir = { "ai" = "." }
+packages = [
+    "ai",
+    "ai.answer_scoring", "ai.answer_scoring.evals",
+    "ai.question_writer",
+    "ai.face_gaze",
+    "ai.voice",
+    "ai.speech_to_text",
+    "ai.tts", "ai.listen", "ai.objects", "ai.face_match", "ai.speakers",
+    "ai.shared",
+    "ai.service",
+]
+# Each feature folder is added to this list by the pull request that adds the folder (ai/shared/tests/test_packaging.py checks
+# that the list and the folders agree, because a listed folder that is missing stops every install). Test folders are not installed: `python -m unittest discover -s ai -t .` runs them from the source tree.
+
+[tool.setuptools.package-data]
+"ai.answer_scoring.evals" = ["*.jsonl"]

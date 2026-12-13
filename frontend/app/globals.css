@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { @apply bg-page text-ink-900 antialiased; font-size: 106.25%; }  /* 17px: every rem size grows by 6% */
+  body { @apply min-h-screen font-sans; }
+  h1, h2, h3 { @apply tracking-tight; }
+  :focus-visible { @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-white; }
+  ::selection { @apply bg-brand-200; }
+}
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition
+    duration-150 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]; }
+  .btn-primary { @apply btn bg-brand-700 text-white shadow-sm hover:bg-brand-800; }
+  .btn-secondary { @apply btn border border-ink-200 bg-white text-ink-800 hover:border-ink-400 hover:bg-ink-50; }
+  .btn-ghost { @apply btn text-ink-600 hover:bg-ink-100; }
+  .btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700; }
+  .card { @apply rounded-2xl border border-ink-200/70 bg-white shadow-card; }
+  .input { @apply w-full rounded-lg border border-ink-200 bg-white/70 px-3 py-2.5 text-sm text-ink-900 placeholder:text-ink-400
+    transition focus:border-ink-900 focus:bg-white; }
+  .label { @apply mb-1.5 block font-label text-xs uppercase tracking-wider text-ink-500; }
+}
+
+/* Tables: one look everywhere. A header row that stays in view while a long list scrolls inside its box ("table-scroll"), small uppercase column
+   titles, even row spacing, a light stripe on every other row, and a highlight under the pointer or keyboard focus so the row being read is clear. */
+@media screen {
+  .table-scroll { max-height: 75vh; overflow: auto; }
+  main table { border-collapse: separate; border-spacing: 0; }
+  main table thead th {
+    position: sticky; top: 0; z-index: 2; background: #D3EAF2; color: #1F4150; font-family: var(--font-plex-mono), ui-monospace, monospace;
+    font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap;
+    padding: 0.85rem 0.75rem !important; border-bottom: 1px solid #9FCBDA;
+  }
+  main table tbody td { padding: 0.85rem 0.75rem !important; border-bottom: 1px solid #D9E3E8; vertical-align: middle; }
+  main table tbody tr:last-child > td { border-bottom: 0; }
+  main table tbody tr:nth-child(even) > td { background-color: rgba(232, 248, 252, 0.75); }
+  main table tbody tr:hover > td, main table tbody tr:focus-within > td { background-color: #CFEEF7; }
+  main table tbody tr > td:first-child { font-weight: 500; }
+}
+
+/* Saving a page as PDF: the browser prints the page. Navigation, buttons, search boxes, media players and pop-ups are left out, tables use the
+   whole page width, and long lists are not cut. Wide tables use a landscape sheet (add "print-wide" to the page's outer element). */
+@page { size: A4 portrait; margin: 12mm; }
+@page wide { size: A4 landscape; margin: 10mm; }
+@media print {
+  .print-wide { page: wide; }
+  html, body { background: #fff !important; }
+  body { font-size: 12px; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Things that only work on a screen. A button that carries information (a status chip) opts back in with the "print-keep" class. */
+  button:not(.print-keep), .btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger,
+  input, select, textarea, video, audio, [role="tablist"], [role="dialog"], [role="status"].fixed { display: none !important; }
+  main { max-width: none !important; padding: 0 !important; background: #fff !important; min-height: 0 !important; }
+  .card { box-shadow: none !important; }
+  .card:not(:has(table)) { break-inside: avoid; }
+  .overflow-x-auto, .overflow-hidden, .overflow-auto, .table-scroll { overflow: visible !important; max-height: none !important; }
+  [class*="min-w-["] { min-width: 0 !important; }
+  table { width: 100% !important; font-size: 11px; }
+  tr, li { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
+  .truncate { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; word-break: break-word; }
+  /* Code is printed on white, wrapped, not as a dark box. */
+  .print-code { background: #f6f8fa !important; border-color: #d0d7de !important; box-shadow: none !important; }
+  .print-code, .print-code * { color: #111 !important; }
+  .print-code pre { overflow: visible !important; white-space: pre-wrap; }
+  .print-code .whitespace-pre { white-space: pre-wrap !important; word-break: break-word; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

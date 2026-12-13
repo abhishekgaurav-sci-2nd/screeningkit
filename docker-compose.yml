@@ -1,0 +1,185 @@
+# Candidate screening: PostgreSQL, database migrations, the code sandbox (Piston), the API and the web app.
+#   cp .env.example .env     (then fill it in)
+#   docker compose up -d --build
+#   docker compose run --rm backend python -m app.cli create-admin --email you@company.com --name "Your Name"
+# Only the web app is published. The API and the database stay on the private network.
+name: candidate-screening
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: screenkit
+      POSTGRES_USER: screenkit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U screenkit -d screenkit"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:  # runs once on every start and brings the database up to date
+    build:
+      context: .  # project root, so the image also gets the ai/ folder
+      dockerfile: backend/Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql://screenkit:${POSTGRES_PASSWORD}@db:5432/screenkit
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  piston:  # the code sandbox: runs candidates' code in isolated boxes with no network. Never published.
+    image: ghcr.io/engineer-man/piston:latest  # pin a tested version (digest) before going live
+    restart: unless-stopped
+    privileged: true  # Piston builds its isolation boxes (namespaces, cgroups) inside this container only
+    environment:
+      PISTON_RUN_TIMEOUT: "10000"            # our limit is 10 s per submission (default allows 3 s)
+      PISTON_OUTPUT_MAX_SIZE: "65536"        # room for one result line per test
+      PISTON_RUN_MEMORY_LIMIT: "268435456"   # 256 MB per run
+      PISTON_DISABLE_NETWORKING: "true"      # candidates' code has no network (this is also the default)
+      PISTON_MAX_PROCESS_COUNT: "512"        # Go's compiler starts many threads (the default of 64 is too low)
+    volumes:
+      - pistondata:/piston  # keeps the installed JavaScript runtime
+
+  sandbox-init:  # once: installs the JavaScript runtime into the sandbox (needs internet the first time only)
+    build:
+      context: .  # project root, so the image also gets the ai/ folder
+      dockerfile: backend/Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    command: ["python", "-m", "app.cli", "sandbox-install"]
+    environment:
+      PISTON_URL: http://piston:2000
+      SANDBOX_LANGUAGES: ${SANDBOX_LANGUAGES:-javascript,typescript,python,java,csharp,cpp,go}  # all seven take about 6 GB of disk
+    depends_on:
+      - piston
+    restart: "no"
+
+  backend:
+    build:
+      context: .  # project root, so the image also gets the ai/ folder
+      dockerfile: backend/Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://screenkit:${POSTGRES_PASSWORD}@db:5432/screenkit
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      FRONTEND_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+      PRIVACY_NOTICE_URL: ${PRIVACY_NOTICE_URL:-}  # the company's own privacy notice; empty = the app's draft page at /privacy
+      MFA_POLICY: ${MFA_POLICY:-none}
+      PISTON_URL: http://piston:2000
+      DEMO_ENABLED: ${DEMO_ENABLED:-false}
+      MEDIA_RETENTION_DAYS: ${MEDIA_RETENTION_DAYS:-60}
+      RECORD_RETENTION_DAYS: ${RECORD_RETENTION_DAYS:-365}
+      BEDROCK_MODEL_ID: ${BEDROCK_MODEL_ID:-}
+      MEDIA_BACKEND: ${MEDIA_BACKEND:-local}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_KMS_KEY_ID: ${S3_KMS_KEY_ID:-}
+      S3_PREFIX: ${S3_PREFIX:-media/}
+      S3_ACCELERATE: ${S3_ACCELERATE:-false}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      S3_REGION: ${S3_REGION:-}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-none}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
+      SES_REGION: ${SES_REGION:-}
+      VOICE_BACKEND: ${VOICE_BACKEND:-browser}
+      POLLY_VOICE: ${POLLY_VOICE:-Kajal}
+      POLLY_ENGINE: ${POLLY_ENGINE:-neural}
+      TRANSCRIBE_ENABLED: ${TRANSCRIBE_ENABLED:-false}
+      TRANSCRIBE_LANGUAGE: ${TRANSCRIBE_LANGUAGE:-en-IN}
+      # AI runs in the separate `ai` service below, which is part of this stack. AI_SERVICE_TOKEN must be 32+ random characters:
+      # the ai service and the backend each refuse to start without it (docker compose commands that do not start them still work).
+      AI_SERVICE_URL: ${AI_SERVICE_URL-http://ai:8100}
+      VOICE_PIPELINE: ${VOICE_PIPELINE:-browser}  # browser = the browser voice and recognition (or Polly); open = open-source voice + listening
+      FACE_MATCH_ENABLED: ${FACE_MATCH_ENABLED:-false}  # same-person check in the candidate flow (consent + Legal first)
+      FACE_CHECK_SECONDS: ${FACE_CHECK_SECONDS:-30}  # how often the camera picture is compared
+      FACE_MATCH_MODEL: ${FACE_MATCH_MODEL:-sface}
+      SECOND_SPEAKER_ENABLED: ${SECOND_SPEAKER_ENABLED:-false}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
+    volumes:
+      - appdata:/srv/data  # recordings, and the demo sandbox (rebuilt at every start)
+    networks: [default, ai_private]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      sandbox-init:
+        condition: service_completed_successfully
+      ai:
+        condition: service_healthy
+
+  ai:  # the AI service: scoring, the question writer, Polly and Transcribe (ai/service). Private: never publish it.
+    build:
+      context: ./ai
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    restart: unless-stopped
+    environment:
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
+      BEDROCK_MODEL_ID: ${BEDROCK_MODEL_ID:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      VOICE_BACKEND: ${VOICE_BACKEND:-browser}
+      POLLY_VOICE: ${POLLY_VOICE:-Kajal}
+      POLLY_ENGINE: ${POLLY_ENGINE:-neural}
+      TRANSCRIBE_ENABLED: ${TRANSCRIBE_ENABLED:-false}
+      TRANSCRIBE_LANGUAGE: ${TRANSCRIBE_LANGUAGE:-en-IN}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_PREFIX: ${S3_PREFIX:-media/}
+      KOKORO_VOICE: ${KOKORO_VOICE:-af_heart:0.6,af_nova:0.4}
+      KOKORO_LANG: ${KOKORO_LANG:-b}
+      KOKORO_SPEED: ${KOKORO_SPEED:-0.95}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small.en}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE: ${WHISPER_COMPUTE:-int8}
+      LISTEN_AUTO_END: ${LISTEN_AUTO_END:-false}  # false: an answer ends only by Finish or the time limit; true: silence can end it
+      FACE_MATCH_ENABLED: ${FACE_MATCH_ENABLED:-false}
+      FACE_MATCH_MODEL: ${FACE_MATCH_MODEL:-sface}
+      SECOND_SPEAKER_ENABLED: ${SECOND_SPEAKER_ENABLED:-false}
+      HF_TOKEN: ${HF_TOKEN:-}
+      # Claude (Bedrock) only. The open-LLM switch (Ollama, vLLM) is not used; kept for later.
+      # LLM_PROVIDER: ${LLM_PROVIDER:-bedrock}    # or openai: an OpenAI-compatible server with an open model
+      # LLM_BASE_URL: ${LLM_BASE_URL:-}
+      # LLM_MODEL: ${LLM_MODEL:-}
+      # LLM_API_KEY: ${LLM_API_KEY:-}
+    volumes:
+      - aidata:/srv/data-ai  # voice cache and downloaded models
+    read_only: true          # the only writable places are the voice cache and /tmp
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # ai_private: only the backend can reach it. ai_egress: its own way out to the AWS endpoints.
+    networks: [ai_private, ai_egress]
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8000
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  dbdata:
+  appdata:
+  pistondata:
+  aidata:
+
+networks:
+  default:
+  ai_private:   # backend <-> ai only; no internet, and the web app is not on it
+    internal: true
+  ai_egress:    # the ai service's own route to AWS (Bedrock, Polly, Transcribe)

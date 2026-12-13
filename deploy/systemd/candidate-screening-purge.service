@@ -1,0 +1,8 @@
+[Unit]
+Description=Run the candidate screening retention purge
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/candidate-screening/app/deploy/scripts/purge.sh

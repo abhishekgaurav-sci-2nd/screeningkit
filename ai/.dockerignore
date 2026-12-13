@@ -1,0 +1,12 @@
+# Used by ai/Dockerfile (built from the ai/ folder). Only the package sources go into the image.
+.venv
+**/__pycache__
+**/*.pyc
+*.egg-info
+build
+**/tests
+face_gaze/models
+data-ai
+Dockerfile
+.dockerignore
+.venv*

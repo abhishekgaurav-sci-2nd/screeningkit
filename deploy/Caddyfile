@@ -1,0 +1,35 @@
+# Reverse proxy for the candidate screening app. {$DOMAIN} comes from the env file via docker-compose.prod.yml.
+# Caddy gets a free certificate for the domain by itself. The DNS A record must point to this server first,
+# and ports 80 and 443 must be open to the world.
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Recording uploads: the app accepts up to 30 MB per request; allow some room.
+	request_body {
+		max_size 64MB
+	}
+
+	# Live listening (open-source voice pipeline): a WebSocket that stays open for a whole answer (up to the answer
+	# window, 5 minutes today), so it gets longer timeouts than ordinary requests.
+	@listen path /api/sessions/*/interview/listen/*
+	reverse_proxy @listen web:3000 {
+		transport http {
+			read_timeout 15m
+			write_timeout 15m
+		}
+	}
+
+	# Everything goes to the web container, which forwards /api to the backend.
+	reverse_proxy web:3000 {
+		# Uploads and slow connections: do not cut them off early.
+		transport http {
+			read_timeout 120s
+			write_timeout 120s
+		}
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

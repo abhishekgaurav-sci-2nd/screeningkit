@@ -1,0 +1,23 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.next/
+next-env.d.ts
+.env
+.env.local
+.DS_Store
+data/
+.next-dev/
+*.tsbuildinfo
+frontend/public/mediapipe/
+.next-build/
+.env
+backups/
+.next-ngrok/
+backend/data-ngrok/
+ai/face_gaze/models/
+*.egg-info/
+ai/.venv312/
+# Downloaded AI model weights and voice cache (local runs of ai/)
+data-ai/

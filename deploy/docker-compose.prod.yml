@@ -1,0 +1,63 @@
+# Production override for a single EC2 host. Use it on top of the main file:
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+# Run from the project folder (/opt/candidate-screening/app). Reads .env (or --env-file deploy/env.production).
+# Needs Docker Compose 2.24 or newer (for the !reset tag).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  caddy:  # the only service that publishes ports. Gets and renews HTTPS certificates by itself.
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"    # needed for the certificate check and the redirect to HTTPS
+      - "443:443"
+      - "443:443/udp"  # HTTP/3 (optional; also remove it from the security group if you drop it)
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in the env file (the host name of PUBLIC_URL, no https://)}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data    # certificates: keep this volume, or Caddy asks for new ones
+      - caddyconfig:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    logging: *default-logging
+
+  web:
+    ports: !reset []   # the web app is no longer published; Caddy reaches it on the private network
+    restart: unless-stopped
+    logging: *default-logging
+
+  backend:
+    restart: unless-stopped
+    logging: *default-logging
+
+  ai:  # private: no published ports; only the backend reaches it (ai_private network)
+    restart: unless-stopped
+    mem_limit: ${AI_MEM_LIMIT:-8g}  # the speech and face models can use several GB; without a limit one busy hour can starve the database
+    logging: *default-logging
+
+  db:  # private: no published ports
+    restart: unless-stopped
+    logging: *default-logging
+
+  piston:  # private: no published ports. Still privileged (see the runbook).
+    restart: unless-stopped
+    logging: *default-logging
+
+  # migrate and sandbox-init are one-time jobs that run at each start. They keep restart "no" on
+  # purpose: unless-stopped would run them again in a loop after they finish.
+  migrate:
+    logging: *default-logging
+
+  sandbox-init:
+    logging: *default-logging
+
+volumes:
+  caddydata:
+  caddyconfig:

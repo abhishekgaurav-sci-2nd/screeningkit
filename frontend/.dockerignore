@@ -1,0 +1,6 @@
+node_modules
+.next
+.next-dev
+.next-build
+public/mediapipe
+*.tsbuildinfo
